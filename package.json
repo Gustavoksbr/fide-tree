@@ -1,0 +1,10 @@
+{
+  "name": "fide-tree",
+  "private": true,
+  "type": "module",
+  "description": "Árvore de aberturas (estilo OpeningTree) das partidas de torneio FIDE de um jogador, a partir do chess-results.com e das transmissões do Lichess.",
+  "scripts": {
+    "start": "node proxy/server.mjs"
+  },
+  "engines": { "node": ">=20" }
+}
