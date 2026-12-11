@@ -13,7 +13,17 @@ node proxy/server.mjs
 # abra http://localhost:8787
 ```
 
-O `server.mjs` serve o site **e** o proxy do chess-results na mesma porta. Não tem dependências para instalar.
+O `server.mjs` serve o site **e** o proxy do chess-results na mesma porta. Não tem dependências para instalar. No Windows, dois cliques em `iniciar-servidor.bat` fazem o mesmo e já abrem o site.
+
+## Publicar na Vercel
+
+O repositório já vem pronto para a Vercel:
+
+- os arquivos estáticos (`index.html`, `css/`, `js/`, `assets/`) são servidos direto;
+- `api/[...route].js` expõe o proxy (`proxy/worker.js`) em `/api/*` como Vercel Function, com cache de 6 h na CDN;
+- `vercel.json` dá até 300 s por requisição, porque torneios grandes do Lichess demoram.
+
+Basta importar o repositório na Vercel, sem build command. Cada push na `main` publica de novo.
 
 ## Por que existe um proxy?
 
@@ -123,4 +133,6 @@ js/vendor/chess.js  chess.js (BSD-2)
 assets/openings.json  FEN → nome da abertura (lichess chess-openings, CC0)
 proxy/worker.js     proxy (Cloudflare Worker / módulo Node): chess-results, Lichess, PGN por URL
 proxy/server.mjs    servidor local: site + proxy
+api/[...route].js   o mesmo proxy como Vercel Function
+iniciar-servidor.bat  atalho para Windows: sobe o servidor e abre o site
 ```
