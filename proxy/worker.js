@@ -519,8 +519,13 @@ async function playerCard(base, { tnr, snr, name }) {
       if (!/^\d+$/.test(c[0] || "")) continue;
       const off = c.length - H.length; // alinhamento pela direita para Res
       const pick = (i, right) => (i < 0 ? "" : c[right ? i + off : i] ?? "");
-      let res = parseRes(pick(iRes, true));
-      if (!res) for (const x of c.slice(Math.max(0, iRes + off - 1), iRes + off + 2)) if ((res = parseRes(x))) break;
+      // o resultado fica na célula que tem a caixinha de cor (tabela aninhada); as linhas podem ter
+      // células vazias a mais que o cabeçalho, então o alinhamento por índice não é confiável
+      let res = null;
+      const fi = r.rawCells.findIndex((x) => /Farbe|<table/i.test(x));
+      if (fi >= 0) res = parseRes(c[fi]);
+      if (!res) res = parseRes(c[iRes]);
+      if (!res) res = parseRes(pick(iRes, true));
       const color = /Farbe\s*w|FarbewT|class=["'][^"']*\bwhite/i.test(r.raw) ? "w" : /Farbe\s*s|FarbesT|class=["'][^"']*\bblack/i.test(r.raw) ? "b" : null;
       const pgnId = (r.raw.match(/art=36(?:&|&amp;)id=(\d+)/i) || r.raw.match(/id=(\d+)(?:&|&amp;)art=36/i) || [])[1] || null;
       rounds.push({
