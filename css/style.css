@@ -290,3 +290,18 @@ dialog.help h2 { margin-top: 0; font-size: 18px; }
 .pv-move:hover { border-color: var(--accent); background: #2f4256; }
 .pv-move b { font-family: ui-monospace, monospace; }
 .pv-n { margin-left: auto; font-size: 11px; }
+
+/* autocompletar da busca */
+.search-wrap { position: relative; flex: 1; min-width: 0; display: flex; }
+.search-wrap #fide-input { width: 100%; }
+ul.suggest { position: absolute; top: calc(100% + 4px); left: 0; right: -90px; z-index: 60; list-style: none; margin: 0; padding: 4px; background: #3b3b3b; border: 1px solid #777; border-radius: 5px; box-shadow: 0 10px 28px rgba(0,0,0,.5); max-height: 380px; overflow: auto; }
+ul.suggest li { padding: 7px 9px; border-radius: 4px; cursor: pointer; }
+ul.suggest li.active, ul.suggest li[data-i]:hover { background: #2f4256; }
+ul.suggest li.sg-msg { cursor: default; font-size: 12px; }
+ul.suggest li.sg-msg:hover { background: transparent; }
+.sg-name { font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sg-name .title { background: var(--accent2); color: #2a1800; font-size: 10px; padding: 0 5px; border-radius: 3px; font-weight: 700; }
+.sg-name .fed { font-size: 10px; color: var(--muted); border: 1px solid #777; padding: 0 4px; border-radius: 3px; font-weight: 400; }
+.sg-saved { font-size: 10px; font-weight: 400; color: #9fe09a; border: 1px solid #4b7a46; border-radius: 99px; padding: 0 6px; }
+.sg-meta { font-size: 11px; margin-top: 2px; display: flex; gap: 8px; flex-wrap: wrap; }
+.sg-r { display: inline-flex; gap: 8px; }

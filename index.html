@@ -94,7 +94,10 @@
             <summary><span class="num">2</span>Jogador</summary>
             <div class="step-body">
               <form id="search-form" class="search">
-                <input id="fide-input" inputmode="numeric" autocomplete="off" placeholder="FIDE ID, ex.: 580007031" aria-label="FIDE ID" />
+                <div class="search-wrap">
+                  <input id="fide-input" autocomplete="off" spellcheck="false" placeholder="Nome ou FIDE ID — ex.: Salesi Gustavo ou 580007031" aria-label="Nome ou FIDE ID" role="combobox" aria-autocomplete="list" aria-controls="fide-suggest" aria-expanded="false" />
+                  <ul id="fide-suggest" class="suggest" role="listbox" hidden></ul>
+                </div>
                 <button id="search-btn" class="btn primary" type="submit">Buscar</button>
               </form>
               <div id="player" class="player" hidden></div>
@@ -181,7 +184,7 @@
 
   <dialog class="help" id="help-dlg">
     <h2>Como funciona</h2>
-    <p><b>1.</b> Digite o seu <b>FIDE ID</b> e clique em <b>Buscar</b>. O site procura seus torneios no <b>chess-results.com</b> (por FIDE ID e também pelo nome, porque muitos organizadores cadastram jogadores sem FIDE ID) e nas <b>transmissões do Lichess</b>.</p>
+    <p><b>1.</b> Digite o <b>nome</b> do jogador (ex.: “Salesi Gustavo”) ou o <b>FIDE ID</b> e escolha na lista que aparece. O site procura seus torneios no <b>chess-results.com</b> (por FIDE ID e também pelo nome, porque muitos organizadores cadastram jogadores sem FIDE ID) e nas <b>transmissões do Lichess</b>.</p>
     <p><b>2.</b> Cada torneio é conferido pela sua ficha oficial: dela saem a cor, o resultado e o link de PGN de cada rodada. Muitos torneios não publicam PGN — esses aparecem como “sem PGN” na aba <b>Torneios</b>.</p>
     <p><b>3.</b> Escolha <b>Brancas</b> ou <b>Pretas</b> e navegue pela árvore na aba <b>Lances</b>, como no OpeningTree. A barra segue o padrão do OpeningTree: branco = brancas vencem, cinza = empate, preto = pretas vencem. “Seus pts%” é do seu ponto de vista.</p>
     <p><b>4.</b> Cada jogador buscado fica salvo na barra <b>Jogadores</b>, à esquerda. Ela mostra o que cada um joga na posição atual do tabuleiro, na cor escolhida, para comparar rapidamente. Clique no nome para trocar de jogador (a posição é mantida), em ⚪/⚫ para trocar de cor, num lance para jogá-lo, ou em 🗑 para excluir.</p>

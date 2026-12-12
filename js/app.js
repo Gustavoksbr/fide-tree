@@ -1500,6 +1500,150 @@ function downloadPgn(games, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+/* ======================================== busca por nome (autocompletar) */
+// Nome → lista FIDE (API do Lichess); número → FIDE ID exato. Jogadores já salvos aparecem primeiro.
+const SUG = { items: [], active: -1, seq: 0, timer: null, ctrl: null };
+
+function sugItemHtml(p, i) {
+  const saved = API.getSavedPlayers()[String(p.id)];
+  const ratings = [
+    p.standard ? `<span title="Clássico">⏱ ${p.standard}</span>` : "",
+    p.rapid ? `<span title="Rápido">⚡ ${p.rapid}</span>` : "",
+    p.blitz ? `<span title="Blitz">🔥 ${p.blitz}</span>` : "",
+  ].join("");
+  return `<li role="option" data-i="${i}" class="${i === SUG.active ? "active" : ""}">
+    <div class="sg-name">${p.title ? `<span class="title">${esc(p.title)}</span>` : ""}${esc(p.name)}
+      ${p.federation ? `<span class="fed">${esc(p.federation)}</span>` : ""}${saved ? `<span class="sg-saved" title="Já está nos seus jogadores salvos">salvo · ${saved.games} part.</span>` : ""}</div>
+    <div class="sg-meta muted">FIDE ${p.id}${p.year ? ` · ${p.year}` : ""}${p.inactive ? " · inativo" : ""} <span class="sg-r">${ratings}</span></div>
+  </li>`;
+}
+
+function renderSuggest(msg) {
+  const ul = $("#fide-suggest");
+  const inp = $("#fide-input");
+  if (!SUG.items.length && !msg) {
+    ul.hidden = true;
+    inp.setAttribute("aria-expanded", "false");
+    return;
+  }
+  ul.innerHTML = SUG.items.map(sugItemHtml).join("") + (msg ? `<li class="sg-msg muted">${msg}</li>` : "");
+  ul.hidden = false;
+  inp.setAttribute("aria-expanded", "true");
+  $$("li[data-i]", ul).forEach((li) => {
+    li.onmousedown = (e) => {
+      e.preventDefault(); // não perde o foco antes do clique
+      pickSuggest(+li.dataset.i);
+    };
+  });
+}
+
+function closeSuggest() {
+  SUG.items = [];
+  SUG.active = -1;
+  renderSuggest();
+}
+
+function pickSuggest(i) {
+  const p = SUG.items[i];
+  if (!p) return;
+  $("#fide-input").value = String(p.id);
+  closeSuggest();
+  loadPlayer(String(p.id));
+}
+
+/** Pontua um nome pela consulta: cada palavra digitada deve ser o começo de alguma parte do nome. */
+function matchScore(name, qTokens) {
+  const parts = normName(name).replace(/,/g, " ").split(" ").filter(Boolean);
+  let hit = 0, exact = 0;
+  for (const t of qTokens) {
+    if (parts.some((p) => p === t)) exact++;
+    if (parts.some((p) => p.startsWith(t))) hit++;
+  }
+  return { all: hit === qTokens.length, score: hit * 2 + exact };
+}
+
+async function runSuggest(q) {
+  const seq = ++SUG.seq;
+  if (SUG.ctrl) SUG.ctrl.abort();
+  SUG.ctrl = new AbortController();
+  const qt = q.trim();
+  const isNum = /^\d+$/.test(qt);
+  const qTokens = isNum ? [] : normName(qt).replace(/,/g, " ").split(" ").filter((t) => t.length > 0);
+  const saved = Object.values(API.getSavedPlayers()).filter((p) => p.id !== "import");
+  const localHits = (isNum ? saved.filter((p) => String(p.id).startsWith(qt)) : qTokens.length ? saved.filter((p) => matchScore(p.name, qTokens).all) : [])
+    .map((p) => ({ id: p.id, name: p.name, title: p.title, federation: p.fed, _saved: true }));
+  let remote = [];
+  let msg = "";
+  try {
+    if (isNum && qt.length >= 5) {
+      try {
+        remote = [await API.getFidePlayer(qt)];
+      } catch {
+        msg = qt.length >= 7 ? "Nenhum jogador com esse FIDE ID — tecle Enter para buscar mesmo assim." : "Continue digitando o FIDE ID…";
+      }
+    } else if (!isNum && qt.length >= 3) {
+      // a busca do Lichess não completa palavras parciais ("gus" ≠ "gustavo"): consulta também
+      // só pela palavra mais longa e reordena aqui
+      const longest = [...qTokens].sort((a, b) => b.length - a.length)[0] || qt;
+      const queries = [...new Set([qt, longest.length >= 3 ? longest : null].filter(Boolean))];
+      const lists = await Promise.all(queries.map((x) => API.searchFidePlayers(x, SUG.ctrl.signal).catch((e) => (e.name === "AbortError" ? Promise.reject(e) : []))));
+      const byId = new Map();
+      for (const l of lists) for (const p of l) byId.set(String(p.id), p);
+      remote = [...byId.values()]
+        .map((p) => ({ p, m: matchScore(p.name, qTokens) }))
+        .sort((a, b) => b.m.all - a.m.all || b.m.score - a.m.score || !!a.p.inactive - !!b.p.inactive || (b.p.standard || 0) - (a.p.standard || 0))
+        .map((x) => x.p);
+      if (qTokens.length > 1 && remote.some((p) => matchScore(p.name, qTokens).all)) remote = remote.filter((p) => matchScore(p.name, qTokens).all);
+      if (!remote.length && !localHits.length) msg = "Nenhum jogador encontrado na lista FIDE.";
+    } else if (!localHits.length) msg = isNum ? "Continue digitando o FIDE ID…" : "Digite pelo menos 3 letras do nome ou o FIDE ID.";
+  } catch (e) {
+    if (e.name === "AbortError") return;
+    msg = "Não consegui consultar a lista FIDE agora; digite o FIDE ID.";
+  }
+  if (seq !== SUG.seq) return; // resposta atrasada de uma busca antiga
+  const seen = new Set(localHits.map((p) => String(p.id)));
+  SUG.items = [...localHits, ...remote.filter((p) => !seen.has(String(p.id)))].slice(0, 12);
+  SUG.active = SUG.items.length ? 0 : -1;
+  renderSuggest(msg);
+}
+
+function wireSuggest() {
+  const inp = $("#fide-input");
+  inp.addEventListener("input", () => {
+    clearTimeout(SUG.timer);
+    const q = inp.value;
+    if (!q.trim()) return closeSuggest();
+    SUG.timer = setTimeout(() => runSuggest(q), 250);
+  });
+  inp.addEventListener("keydown", (e) => {
+    const ul = $("#fide-suggest");
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!SUG.items.length) return;
+      e.preventDefault();
+      SUG.active = (SUG.active + (e.key === "ArrowDown" ? 1 : -1) + SUG.items.length) % SUG.items.length;
+      renderSuggest();
+      ul.querySelector("li.active")?.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Escape") closeSuggest();
+  });
+  inp.addEventListener("focus", () => {
+    if (inp.value.trim() && !/^\d+$/.test(inp.value.trim())) runSuggest(inp.value);
+  });
+  inp.addEventListener("blur", () => setTimeout(closeSuggest, 150));
+  $("#search-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const q = inp.value.trim();
+    if (!q) return;
+    if (!$("#fide-suggest").hidden && SUG.items.length && SUG.active >= 0) return pickSuggest(SUG.active);
+    if (/^\d+$/.test(q)) {
+      closeSuggest();
+      return loadPlayer(q);
+    }
+    // nome sem lista aberta: busca e escolhe se houver um só resultado
+    await runSuggest(q);
+    if (SUG.items.length === 1) pickSuggest(0);
+  };
+}
+
 /* ============================================================== UI wiring */
 function syncFilterUi() {
   const f = S.filters;
@@ -1515,10 +1659,7 @@ function syncFilterUi() {
 }
 
 function wire() {
-  $("#search-form").onsubmit = (e) => {
-    e.preventDefault();
-    loadPlayer($("#fide-input").value);
-  };
+  wireSuggest();
   $$("#color-seg button").forEach(
     (b) =>
       (b.onclick = () => {

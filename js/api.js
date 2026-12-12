@@ -61,6 +61,16 @@ export async function getFidePlayer(fideId) {
   return res.json();
 }
 
+/** Busca jogadores na lista FIDE por nome (API do Lichess, com CORS). */
+export async function searchFidePlayers(q, signal) {
+  const res = await fetch(`https://lichess.org/api/fide/player?q=${encodeURIComponent(q)}`, {
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  if (!res.ok) throw new Error(`Lichess FIDE: HTTP ${res.status}`);
+  return res.json();
+}
+
 /* --------------------------------------------------------------- IndexedDB */
 let dbp = null;
 function db() {
