@@ -775,6 +775,140 @@ async function saveCache() {
     tournaments: [...S.tournaments.values()].map((t) => ({ ...t, status: t.status === "trying" ? "unknown" : t.status })),
     games: S.games.map((g) => ({ raw: g.raw, tnr: g.tnr, source: g.source, override: g.override, crId: g.crId, corrected: g.corrected })),
   });
+  savePlayerIndex();
+}
+
+/** Atualiza o índice (localStorage) com o resumo do jogador atual. */
+function savePlayerIndex(extra = {}) {
+  if (!S.fideId) return;
+  const tours = [...S.tournaments.values()];
+  API.setSavedPlayer(S.fideId, {
+    id: S.fideId,
+    name: S.player?.name || [...S.aliases][0] || (S.fideId === "import" ? "PGN importado" : `FIDE ${S.fideId}`),
+    title: S.player?.title || "",
+    fed: S.player?.federation || "",
+    games: S.games.length,
+    white: S.games.filter((g) => g.color === "w").length,
+    black: S.games.filter((g) => g.color === "b").length,
+    tournaments: tours.filter((t) => t.count > 0).length,
+    pending: tours.filter((t) => !t.verified && t.status !== "junk" && t.status !== "ok").length,
+    kb: Math.round(S.games.reduce((n, g) => n + g.raw.length, 0) / 1024) + 1,
+    updated: Date.now(),
+    color: S.filters.color,
+    ...extra,
+  });
+  renderSaved();
+}
+
+function fmtAge(ms) {
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return "agora";
+  if (m < 60) return `há ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `há ${h} h`;
+  return `há ${Math.round(h / 24)} d`;
+}
+
+/** Lista de jogadores salvos (aba Jogador → passo 2). */
+function renderSaved() {
+  const el = $("#saved");
+  if (!el) return;
+  const list = Object.values(API.getSavedPlayers()).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  if (!list.length) {
+    el.innerHTML = `<p class="muted small">Os jogadores que você buscar ficam salvos aqui, cada um com as partidas de brancas e de pretas. Dá para trocar entre eles sem buscar de novo.</p>`;
+    return;
+  }
+  const totalKb = list.reduce((n, p) => n + (p.kb || 0), 0);
+  el.innerHTML = `
+    <div class="saved-head"><span>Jogadores salvos <small class="muted">· ${list.length} · ${totalKb >= 1024 ? (totalKb / 1024).toFixed(1) + " MB" : totalKb + " KB"}</small></span>
+      ${list.length > 1 ? `<button class="link small" id="saved-clear">apagar todos</button>` : ""}</div>
+    <ul class="saved">${list
+      .map(
+        (p) => `<li class="${p.id === S.fideId ? "cur" : ""}" data-id="${esc(p.id)}">
+        <div class="sp-main" title="Abrir ${esc(p.name)}">
+          <div class="sp-name">${p.title ? `<span class="title">${esc(p.title)}</span>` : ""}${esc(p.name)} ${p.fed ? `<span class="fed">${esc(p.fed)}</span>` : ""}</div>
+          <div class="sp-meta muted">${p.id === "import" ? "" : `FIDE ${esc(p.id)} · `}${p.games} partida(s) · ${p.tournaments || 0} torneio(s) · ${p.kb || 0} KB · ${fmtAge(p.updated)}${p.pending ? ` · <span class="st unk">${p.pending} a conferir</span>` : ""}</div>
+        </div>
+        <div class="sp-actions">
+          <button class="sp-color w ${p.id === S.fideId && S.filters.color === "w" ? "on" : ""}" data-color="w" title="Abrir de brancas"><span class="dot-color w"></span>${p.white ?? 0}</button>
+          <button class="sp-color b ${p.id === S.fideId && S.filters.color === "b" ? "on" : ""}" data-color="b" title="Abrir de pretas"><span class="dot-color b"></span>${p.black ?? 0}</button>
+          <button class="sp-del" title="Excluir este jogador e as partidas salvas">🗑</button>
+        </div>
+      </li>`
+      )
+      .join("")}</ul>`;
+  $$(".saved li", el).forEach((li) => {
+    const id = li.dataset.id;
+    li.querySelector(".sp-main").onclick = () => openSaved(id);
+    li.querySelectorAll(".sp-color").forEach((b) => (b.onclick = () => openSaved(id, b.dataset.color)));
+    li.querySelector(".sp-del").onclick = () => deleteSaved(id);
+  });
+  const clr = $("#saved-clear");
+  if (clr) clr.onclick = () => deleteAllSaved();
+}
+
+/** Troca de jogador sem perder nada: interrompe a busca em andamento (o que já foi conferido fica salvo). */
+async function openSaved(id, color) {
+  if (S.busy) {
+    S.abort && S.abort.abort();
+    for (let i = 0; i < 40 && S.busy; i++) await sleep(100);
+    S.busy = false;
+  }
+  if (id === S.fideId && S.games.length) {
+    if (color) setColor(color);
+    return;
+  }
+  if (id === "import") return status("O jogador “PGN importado” não tem FIDE ID; importe de novo na aba Dados.", "warn");
+  $("#fide-input").value = id;
+  await loadPlayer(id, { color });
+}
+
+async function deleteSaved(id) {
+  const p = API.getSavedPlayers()[id];
+  if (!confirm(`Excluir ${p ? p.name : id} e as ${p ? p.games : ""} partidas salvas deste jogador?`)) return;
+  if (id === S.fideId) {
+    if (S.busy && S.abort) S.abort.abort();
+    for (let i = 0; i < 40 && S.busy; i++) await sleep(100);
+    S.busy = false;
+    resetPlayer(null);
+    S.fideId = null;
+    history.replaceState(null, "", location.pathname);
+    $("#fide-input").value = "";
+    renderPlayer();
+    update({ rebuild: true });
+  }
+  await API.idbDelete(`player:${id}`);
+  API.setSavedPlayer(id, null);
+  renderSaved();
+  status(`${p ? esc(p.name) : id} excluído.`);
+}
+
+async function deleteAllSaved() {
+  if (!confirm("Excluir todos os jogadores salvos e as partidas baixadas?")) return;
+  if (S.busy && S.abort) S.abort.abort();
+  for (let i = 0; i < 40 && S.busy; i++) await sleep(100);
+  S.busy = false;
+  await API.idbClear();
+  try {
+    localStorage.removeItem("fidetree.players");
+  } catch {}
+  resetPlayer(null);
+  S.fideId = null;
+  history.replaceState(null, "", location.pathname);
+  renderPlayer();
+  update({ rebuild: true });
+  renderSaved();
+  status("Todos os jogadores salvos foram excluídos.");
+}
+
+function setColor(c) {
+  S.filters.color = c;
+  S.line = [];
+  S.ply = 0;
+  S.gameMode = null;
+  syncFilterUi();
+  update({ rebuild: true });
+  if (S.fideId && S.games.length) savePlayerIndex();
 }
 
 function resetPlayer(fideId) {
@@ -809,8 +943,13 @@ function renderPlayer() {
     </div>`;
 }
 
-async function loadPlayer(fideId, { fresh = false } = {}) {
-  if (S.busy) return;
+async function loadPlayer(fideId, { fresh = false, color = null } = {}) {
+  if (S.busy) {
+    // trocar de jogador no meio de uma busca: interrompe a atual (o que já foi conferido fica salvo)
+    S.abort && S.abort.abort();
+    for (let i = 0; i < 40 && S.busy; i++) await sleep(100);
+    S.busy = false;
+  }
   fideId = String(fideId).replace(/\D/g, "");
   if (!fideId) return status("Digite um FIDE ID numérico.", "err");
   history.replaceState(null, "", `#${fideId}`);
@@ -834,14 +973,23 @@ async function loadPlayer(fideId, { fresh = false } = {}) {
     }
     refreshDerived();
     $("#name-override").value = S.nameOverride;
+    S.filters.color = color || API.getSavedPlayers()[fideId]?.color || guessBestColor();
+    syncFilterUi();
     S.busy = false;
     updateLoading(null);
     if (S.games.length) S.tab = "moves";
     renderPlayer();
     update({ rebuild: true });
     const age = Math.round((Date.now() - cached.t) / 36e5);
-    status(`Carregado do cache local (${S.games.length} partidas, atualizado há ${age} h). <button class="link" id="refresh">Atualizar do chess-results</button>`);
-    $("#refresh").onclick = () => loadPlayer(fideId, { fresh: true });
+    const pend = [...S.tournaments.values()].filter((t) => !t.verified && t.status !== "junk" && t.status !== "ok");
+    status(
+      `${esc(S.player?.name || "Jogador")} carregado do que já estava salvo (${S.games.length} partidas, atualizado há ${age} h). ` +
+        (pend.length ? `<button class="link" id="continue">Continuar a conferência (${pend.length} torneios)</button> · ` : "") +
+        `<button class="link" id="refresh">Atualizar do chess-results</button>`
+    );
+    $("#refresh").onclick = () => loadPlayer(fideId, { fresh: true, color: S.filters.color });
+    if ($("#continue")) $("#continue").onclick = () => verifyTournaments(pend);
+    savePlayerIndex({ updated: API.getSavedPlayers()[fideId]?.updated || cached.t });
     return;
   }
 
@@ -921,7 +1069,7 @@ async function loadPlayer(fideId, { fresh = false } = {}) {
       added = ingestPgn(gr.pgn || "");
     }
     refreshDerived();
-    S.filters.color = guessBestColor();
+    S.filters.color = color || guessBestColor();
     syncFilterUi();
     update({ rebuild: true });
     await saveCache();
@@ -1261,9 +1409,7 @@ function wire() {
   $$("#color-seg button").forEach(
     (b) =>
       (b.onclick = () => {
-        S.filters.color = b.dataset.color;
-        syncFilterUi();
-        update({ rebuild: true });
+        setColor(b.dataset.color);
       })
   );
   $$("#tc-chips input").forEach(
@@ -1364,10 +1510,7 @@ function wire() {
   };
   $("#export-filtered").onclick = () => downloadPgn(S.filtered, `fide-${S.fideId || "jogos"}-${S.filters.color === "w" ? "brancas" : "pretas"}.pgn`);
   $("#export-all").onclick = () => downloadPgn(S.games, `fide-${S.fideId || "jogos"}-todas.pgn`);
-  $("#clear-cache").onclick = async () => {
-    await API.idbClear();
-    status("Cache local apagado.");
-  };
+  $("#clear-cache").onclick = () => deleteAllSaved();
 }
 
 function afterImport(n) {
@@ -1396,6 +1539,7 @@ async function checkProxy() {
 /* ================================================================== boot */
 async function boot() {
   wire();
+  renderSaved();
   syncFilterUi();
   update({ rebuild: true });
   try {

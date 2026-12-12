@@ -96,6 +96,38 @@ export async function idbSet(key, val) {
     });
   } catch {}
 }
+export async function idbDelete(key) {
+  try {
+    const d = await db();
+    await new Promise((res, rej) => {
+      const t = d.transaction("kv", "readwrite");
+      t.objectStore("kv").delete(key);
+      t.oncomplete = () => res();
+      t.onerror = () => rej(t.error);
+    });
+  } catch {}
+}
+
+/* ---------------------------------------------- índice de jogadores salvos */
+// As partidas ficam no IndexedDB (podem passar de vários MB); o localStorage guarda só o índice leve.
+const LS_PLAYERS = "fidetree.players";
+export function getSavedPlayers() {
+  try {
+    return JSON.parse(localStorage.getItem(LS_PLAYERS) || "{}");
+  } catch {
+    return {};
+  }
+}
+export function setSavedPlayer(id, info) {
+  const all = getSavedPlayers();
+  if (info) all[id] = { ...(all[id] || {}), ...info };
+  else delete all[id];
+  try {
+    localStorage.setItem(LS_PLAYERS, JSON.stringify(all));
+  } catch {}
+  return all;
+}
+
 export async function idbClear() {
   try {
     const d = await db();

@@ -88,6 +88,7 @@
                 <button id="search-btn" class="btn primary" type="submit">Buscar</button>
               </form>
               <div id="player" class="player" hidden></div>
+              <div id="saved"></div>
             </div>
           </details>
 
@@ -154,7 +155,7 @@
         <div class="row">
           <button id="export-filtered" class="btn">Baixar PGN (filtro atual)</button>
           <button id="export-all" class="btn ghost">Baixar PGN (todas)</button>
-          <button id="clear-cache" class="btn ghost danger">Apagar cache local</button>
+          <button id="clear-cache" class="btn ghost danger">Apagar todos os jogadores salvos</button>
         </div>
 
         <h3>Proxy</h3>
@@ -174,6 +175,7 @@
     <p><b>1.</b> Digite o seu <b>FIDE ID</b> e clique em <b>Buscar</b>. O site procura seus torneios no <b>chess-results.com</b> (por FIDE ID e também pelo nome, porque muitos organizadores cadastram jogadores sem FIDE ID) e nas <b>transmissões do Lichess</b>.</p>
     <p><b>2.</b> Cada torneio é conferido pela sua ficha oficial: dela saem a cor, o resultado e o link de PGN de cada rodada. Muitos torneios não publicam PGN — esses aparecem como “sem PGN” na aba <b>Torneios</b>.</p>
     <p><b>3.</b> Escolha <b>Brancas</b> ou <b>Pretas</b> e navegue pela árvore na aba <b>Lances</b>, como no OpeningTree. A barra segue o padrão do OpeningTree: branco = brancas vencem, cinza = empate, preto = pretas vencem. “Seus pts%” é do seu ponto de vista.</p>
+    <p><b>4.</b> Cada jogador buscado fica salvo em <b>Jogadores salvos</b> (aba Jogador), com as contagens de brancas e de pretas. Clique no nome para trocar de jogador, em ⚪/⚫ para abrir direto numa cor, ou em 🗑 para excluir se estiver ocupando espaço.</p>
     <p class="muted small">Jogadores com centenas de torneios levam vários minutos na primeira busca; dá para parar e continuar depois. Tudo fica salvo no seu navegador.</p>
     <form method="dialog"><button class="btn primary">Entendi</button></form>
   </dialog>
