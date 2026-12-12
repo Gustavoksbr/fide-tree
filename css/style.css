@@ -41,16 +41,37 @@ h3 { margin: 18px 0 8px; font-size: 12px; text-transform: uppercase; letter-spac
 .navlink .ico { width: 20px; height: 20px; }
 
 /* ---------------------------------------------------------------- layout */
+/* Tabuleiro com largura ajustável (--board-w); o painel fica à direita se couber, senão desce */
 .layout {
-  display: grid; grid-template-columns: 250px minmax(300px, 700px) minmax(360px, 480px);
-  justify-content: center; gap: 26px; padding: 16px 20px 90px; align-items: start;
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start;
+  gap: 24px; padding: 16px 20px 90px;
 }
-.board-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.board-col {
+  display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  flex: 0 0 auto; width: var(--board-w, clamp(300px, min(62vw, calc(100vh - 150px)), 760px)); max-width: 100%;
+}
+.panel { flex: 1 1 380px; min-width: 330px; max-width: 540px; }
+.layout.stacked .panel { flex-basis: 100%; max-width: var(--board-w, 760px); }
 .opening { font-size: 13px; color: var(--muted); min-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 2px; }
 .opening b { color: var(--accent2); margin-right: 4px; }
 
 /* ----------------------------------------------------------------- board */
-.board-frame { display: grid; grid-template-columns: 1fr 22px; grid-template-rows: auto 22px; }
+.board-frame { position: relative; display: grid; grid-template-columns: 1fr 22px; grid-template-rows: auto 22px; }
+/* alças de redimensionar nos 4 cantos */
+.rs-handle { position: absolute; width: 18px; height: 18px; z-index: 20; opacity: 0; transition: opacity .15s; touch-action: none; }
+.board-frame:hover .rs-handle, body.resizing .rs-handle { opacity: 1; }
+.rs-handle::before { content: ""; position: absolute; inset: 3px; border: 3px solid var(--accent); border-radius: 2px; }
+.rs-handle.tl { left: -9px; top: -9px; cursor: nwse-resize; }
+.rs-handle.tl::before { border-right: 0; border-bottom: 0; }
+.rs-handle.tr { right: 13px; top: -9px; cursor: nesw-resize; }
+.rs-handle.tr::before { border-left: 0; border-bottom: 0; }
+.rs-handle.bl { left: -9px; bottom: 13px; cursor: nesw-resize; }
+.rs-handle.bl::before { border-right: 0; border-top: 0; }
+.rs-handle.br { right: 13px; bottom: 13px; cursor: nwse-resize; }
+.rs-handle.br::before { border-left: 0; border-top: 0; }
+body.resizing { cursor: nwse-resize; user-select: none; }
+body.resizing .board { pointer-events: none; }
+.size-badge { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 30; background: rgba(0,0,0,.7); color: #fff; padding: 6px 12px; border-radius: 4px; font-size: 14px; pointer-events: none; }
 .board-wrap { position: relative; grid-column: 1; grid-row: 1; }
 .ranks { grid-column: 2; grid-row: 1; display: grid; grid-template-rows: repeat(8, 1fr); color: #cfcfcf; font-size: 12px; }
 .ranks span { display: flex; align-items: flex-start; padding: 6px 0 0 8px; }
@@ -246,31 +267,71 @@ dialog.help h2 { margin-top: 0; font-size: 18px; }
 .progress { height: 3px; background: #262626; }
 .progress div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
 
-@media (max-width: 1250px) {
-  .layout { grid-template-columns: 210px minmax(280px, 1fr) minmax(330px, 420px); gap: 16px; padding: 12px 12px 90px; }
-}
-@media (max-width: 1000px) {
-  .layout { grid-template-columns: 1fr; padding: 12px 10px 90px; gap: 16px; }
-  .sidebar { position: static; max-height: none; }
-  .sb-hint { display: none; }
-  .sb-list { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
-  .sb-list li { min-width: 220px; }
+/* ------------------------------------------------------------- celular */
+@media (max-width: 760px) {
+  .navbar { height: 48px; gap: 12px; padding: 0 12px; }
+  .brand { font-size: 17px; }
+  .brand .ico { width: 22px; height: 22px; }
   .tagline { display: none; }
-  .pane { max-height: none; }
-  .tab { padding: 9px 10px; }
-  td.ev { max-width: 120px; }
+  .navlink { font-size: 0; gap: 0; }          /* só os ícones */
+  .navlink .ico { width: 22px; height: 22px; }
+  /* celular: os filhos da coluna do tabuleiro viram itens do layout para reordenar:
+     tabuleiro → botões → painel (lances) → histórico → jogadores */
+  .layout { padding: 8px 6px 70px; gap: 10px; flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+  .board-col { display: contents; }
+  .board-col > * { width: 100%; }
+  .opening { order: 1; }
+  .board-frame { order: 2; }
+  .nav { order: 3; }
+  .game-banner { order: 4; }
+  .panel { order: 5; }
+  .history { order: 6; }
+  .players { order: 7; }
+  .rs-handle { display: none; }
+  .board-frame { grid-template-columns: 1fr 14px; grid-template-rows: auto 16px; }
+  .ranks { font-size: 10px; }
+  .ranks span { padding: 3px 0 0 4px; }
+  .files { font-size: 10px; padding-top: 2px; }
+  .nav { gap: 4px; }
+  .btn.icon { flex: 1; width: auto; padding: 10px 0; font-size: 16px; }
+  .nav .check { flex-basis: 100%; justify-content: flex-end; margin-left: 0; }
+  .history { max-height: 96px; font-size: 14px; }
+  .panel { min-width: 0; max-width: none; flex-basis: 100%; }
+  .tabs { overflow-x: auto; scrollbar-width: none; }
+  .tab { padding: 10px 12px; font-size: 14px; flex: none; }
+  .pane { max-height: none; padding: 10px 8px 14px; overflow-x: auto; }
+  .acc summary { padding: 13px 12px; font-size: 15px; }
+  .step-body { padding: 10px 12px 14px; }
+  .flabel { min-width: 0; flex-basis: 100%; }
+  ul.suggest { right: -86px; }
+  .sb-list { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; }
+  .sb-list li { flex: 0 0 78%; scroll-snap-align: start; }
+  .sb-hint { display: none; }
+  /* tabelas compactas: some com colunas secundárias */
+  table.moves th:nth-child(5), table.moves td:nth-child(5), table.moves th:nth-child(6), table.moves td:nth-child(6) { display: none; }
+  table.games th:nth-child(2), table.games td:nth-child(2), table.games th:nth-child(5), table.games td:nth-child(5) { display: none; }
+  table.moves td:nth-child(3) { width: auto; }
+  .bar { min-width: 90px; }
+  td, th { padding: 6px 5px; }
+  td.ev { max-width: 110px; }
+  .status { padding: 7px 10px; font-size: 12px; }
+  .game-banner { font-size: 12px; }
+  .board-loading .loading-msg { font-size: 13px; }
+}
+
 }
 .glink { font-size: 12px; padding: 2px 7px; border-radius: 3px; border: 1px solid #5f7f9f; color: #b9d8f5; white-space: nowrap; }
 .glink:hover { background: #2f4256; text-decoration: none; }
 
-/* barra lateral de jogadores */
-.sidebar { position: sticky; top: 12px; align-self: start; display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 90px); }
-.sb-head { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
+/* jogadores (embaixo do tabuleiro) */
+.players { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.sb-head { display: flex; justify-content: space-between; align-items: center; font-size: 15px; gap: 10px; }
+.sb-actions { display: inline-flex; gap: 12px; align-items: center; }
 .sb-hint { font-size: 11px; margin: 0; line-height: 1.4; }
-.sb-list { list-style: none; margin: 0; padding: 0 2px 0 0; display: flex; flex-direction: column; gap: 6px; overflow: auto; }
-.sb-list li { background: var(--panel); border: 1px solid #5a5a5a; border-radius: 5px; padding: 8px 9px; display: flex; flex-direction: column; gap: 6px; }
+.sb-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.sb-list li { background: var(--panel); border: 1px solid #5a5a5a; border-radius: 5px; padding: 8px 9px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .sb-list li.cur { border-color: #3d7fbf; background: #3a4552; box-shadow: inset 3px 0 0 #3d7fbf; }
-.sb-list li.sb-empty { background: transparent; border: 1px dashed #666; font-size: 12px; line-height: 1.45; }
+.sb-list li.sb-empty { grid-column: 1 / -1; background: transparent; border: 1px dashed #666; font-size: 12px; line-height: 1.45; }
 .sp-top { display: flex; gap: 6px; align-items: flex-start; }
 .sp-main { flex: 1; min-width: 0; cursor: pointer; }
 .sp-main:hover .nm { text-decoration: underline; }

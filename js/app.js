@@ -1500,6 +1500,87 @@ function downloadPgn(games, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+/* ============================================ tabuleiro redimensionável */
+// Arraste qualquer canto do tabuleiro; o tamanho fica salvo. Se não couber ao lado, o painel desce.
+const LS_BOARD = "fidetree.boardW";
+
+function setBoardWidth(w) {
+  if (w) document.documentElement.style.setProperty("--board-w", `${w}px`);
+  else document.documentElement.style.removeProperty("--board-w");
+  checkStacked();
+}
+
+function checkStacked() {
+  const layout = $(".layout"), col = $(".board-col"), panel = $(".panel");
+  if (!layout || !col || !panel) return;
+  layout.classList.remove("stacked");
+  // o painel caiu para a linha de baixo?
+  if (panel.getBoundingClientRect().top > col.getBoundingClientRect().top + 40) layout.classList.add("stacked");
+}
+
+function initBoardResize() {
+  try {
+    const saved = +localStorage.getItem(LS_BOARD);
+    if (saved) setBoardWidth(Math.min(saved, window.innerWidth - 24));
+  } catch {}
+  const col = $(".board-col");
+  const frame = $(".board-frame");
+  for (const h of $$(".rs-handle")) {
+    h.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      h.setPointerCapture(e.pointerId);
+      const sx = +h.dataset.sx, sy = +h.dataset.sy;
+      const startW = col.getBoundingClientRect().width;
+      const x0 = e.clientX, y0 = e.clientY;
+      document.body.classList.add("resizing");
+      const badge = document.createElement("div");
+      badge.className = "size-badge";
+      frame.appendChild(badge);
+      let w = startW;
+      const move = (ev) => {
+        const dx = (ev.clientX - x0) * sx, dy = (ev.clientY - y0) * sy;
+        // o tabuleiro fica centralizado, então cresce para os dois lados: dobra o deslocamento horizontal
+        const d = Math.abs(dx) >= Math.abs(dy) ? dx * 2 : dy;
+        w = Math.round(Math.max(260, Math.min(startW + d, window.innerWidth - 24)));
+        document.documentElement.style.setProperty("--board-w", `${w}px`);
+        badge.textContent = `${w}px`;
+      };
+      const up = () => {
+        h.removeEventListener("pointermove", move);
+        document.body.classList.remove("resizing");
+        badge.remove();
+        try {
+          localStorage.setItem(LS_BOARD, String(w));
+        } catch {}
+        checkStacked();
+      };
+      h.addEventListener("pointermove", move);
+      h.addEventListener("pointerup", up, { once: true });
+      h.addEventListener("pointercancel", up, { once: true });
+    });
+    h.addEventListener("dblclick", () => {
+      try {
+        localStorage.removeItem(LS_BOARD);
+      } catch {}
+      setBoardWidth(null);
+      status("Tabuleiro de volta ao tamanho automático.");
+    });
+  }
+  window.addEventListener("resize", () => {
+    const sw = getComputedStyle(document.documentElement).getPropertyValue("--board-w");
+    if (sw && parseInt(sw, 10) > window.innerWidth - 24) document.documentElement.style.setProperty("--board-w", `${window.innerWidth - 24}px`);
+    checkStacked();
+  });
+  let raf = 0;
+  if (window.ResizeObserver)
+    new ResizeObserver(() => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(checkStacked);
+    }).observe($(".board-col"));
+  checkStacked();
+}
+
 /* ======================================== busca por nome (autocompletar) */
 // Nome → lista FIDE (API do Lichess); número → FIDE ID exato. Jogadores já salvos aparecem primeiro.
 const SUG = { items: [], active: -1, seq: 0, timer: null, ctrl: null };
@@ -1803,6 +1884,7 @@ async function checkProxy() {
 /* ================================================================== boot */
 async function boot() {
   wire();
+  initBoardResize();
   renderSaved();
   syncFilterUi();
   update({ rebuild: true });
