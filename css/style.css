@@ -42,8 +42,8 @@ h3 { margin: 18px 0 8px; font-size: 12px; text-transform: uppercase; letter-spac
 
 /* ---------------------------------------------------------------- layout */
 .layout {
-  display: grid; grid-template-columns: minmax(300px, 740px) minmax(360px, 500px);
-  justify-content: center; gap: 36px; padding: 16px 24px 90px; align-items: start;
+  display: grid; grid-template-columns: 250px minmax(300px, 700px) minmax(360px, 480px);
+  justify-content: center; gap: 26px; padding: 16px 20px 90px; align-items: start;
 }
 .board-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .opening { font-size: 13px; color: var(--muted); min-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 2px; }
@@ -246,8 +246,15 @@ dialog.help h2 { margin-top: 0; font-size: 18px; }
 .progress { height: 3px; background: #262626; }
 .progress div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
 
+@media (max-width: 1250px) {
+  .layout { grid-template-columns: 210px minmax(280px, 1fr) minmax(330px, 420px); gap: 16px; padding: 12px 12px 90px; }
+}
 @media (max-width: 1000px) {
   .layout { grid-template-columns: 1fr; padding: 12px 10px 90px; gap: 16px; }
+  .sidebar { position: static; max-height: none; }
+  .sb-hint { display: none; }
+  .sb-list { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+  .sb-list li { min-width: 220px; }
   .tagline { display: none; }
   .pane { max-height: none; }
   .tab { padding: 9px 10px; }
@@ -256,20 +263,30 @@ dialog.help h2 { margin-top: 0; font-size: 18px; }
 .glink { font-size: 12px; padding: 2px 7px; border-radius: 3px; border: 1px solid #5f7f9f; color: #b9d8f5; white-space: nowrap; }
 .glink:hover { background: #2f4256; text-decoration: none; }
 
-/* jogadores salvos */
-.saved-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin-top: 4px; }
-ul.saved { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow: auto; }
-ul.saved li { display: flex; align-items: center; gap: 10px; background: var(--panel-3); border: 1px solid transparent; border-radius: 4px; padding: 8px 10px; }
-ul.saved li.cur { border-color: #3d7fbf; background: #3a4552; }
+/* barra lateral de jogadores */
+.sidebar { position: sticky; top: 12px; align-self: start; display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 90px); }
+.sb-head { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
+.sb-hint { font-size: 11px; margin: 0; line-height: 1.4; }
+.sb-list { list-style: none; margin: 0; padding: 0 2px 0 0; display: flex; flex-direction: column; gap: 6px; overflow: auto; }
+.sb-list li { background: var(--panel); border: 1px solid #5a5a5a; border-radius: 5px; padding: 8px 9px; display: flex; flex-direction: column; gap: 6px; }
+.sb-list li.cur { border-color: #3d7fbf; background: #3a4552; box-shadow: inset 3px 0 0 #3d7fbf; }
+.sb-list li.sb-empty { background: transparent; border: 1px dashed #666; font-size: 12px; line-height: 1.45; }
+.sp-top { display: flex; gap: 6px; align-items: flex-start; }
 .sp-main { flex: 1; min-width: 0; cursor: pointer; }
-.sp-main:hover .sp-name { text-decoration: underline; }
-.sp-name { font-weight: 600; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sp-name .title { background: var(--accent2); color: #2a1800; font-size: 10px; padding: 0 5px; border-radius: 3px; font-weight: 700; }
-.sp-name .fed { font-size: 10px; color: var(--muted); border: 1px solid #777; padding: 0 4px; border-radius: 3px; font-weight: 400; }
-.sp-meta { font-size: 11px; margin-top: 2px; }
-.sp-actions { display: flex; gap: 4px; flex: none; }
-.sp-actions button { background: #3a3a3a; color: var(--text); border: 1px solid #666; border-radius: 4px; padding: 4px 8px; cursor: pointer; font: inherit; font-size: 12px; display: inline-flex; align-items: center; }
-.sp-actions button:hover { background: #505050; }
-.sp-actions .sp-color .dot-color { margin-right: 5px; }
-.sp-actions .sp-color.on { border-color: var(--accent); background: #2f4256; }
-.sp-actions .sp-del:hover { background: #5a2a28; border-color: var(--danger); }
+.sp-main:hover .nm { text-decoration: underline; }
+.sp-name { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 5px; min-width: 0; }
+.sp-name .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-name .title { background: var(--accent2); color: #2a1800; font-size: 9px; padding: 0 4px; border-radius: 3px; font-weight: 700; flex: none; }
+.sp-meta { font-size: 10.5px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-del { background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: 4px; padding: 1px 5px; cursor: pointer; font-size: 12px; flex: none; }
+.sp-del:hover { background: #5a2a28; border-color: var(--danger); color: #fff; }
+.sp-colors { display: flex; gap: 4px; }
+.sp-color { flex: 1; background: #3a3a3a; color: var(--text); border: 1px solid #666; border-radius: 4px; padding: 3px 6px; cursor: pointer; font: inherit; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
+.sp-color:hover { background: #505050; }
+.sp-color .dot-color { margin-right: 5px; }
+.sp-color.on { border-color: var(--accent); background: #2f4256; }
+.sp-preview { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; min-height: 22px; border-top: 1px solid #5c5c5c; padding-top: 6px; }
+.pv-move { background: #3a3a3a; border: 1px solid #5e5e5e; border-radius: 3px; padding: 1px 6px; cursor: pointer; white-space: nowrap; }
+.pv-move:hover { border-color: var(--accent); background: #2f4256; }
+.pv-move b { font-family: ui-monospace, monospace; }
+.pv-n { margin-left: auto; font-size: 11px; }

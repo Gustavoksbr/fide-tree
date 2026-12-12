@@ -7,7 +7,7 @@ export function splitPgn(text) {
   let cur = [];
   let seenMoves = false;
   for (const line of t.split("\n")) {
-    const isHeader = /^\s*\[\w+\s+".*"\s*\]\s*$/.test(line);
+    const isHeader = HEADER_LINE.test(line);
     if (isHeader && seenMoves) {
       chunks.push(cur.join("\n"));
       cur = [];
@@ -20,17 +20,29 @@ export function splitPgn(text) {
   return chunks.map((c) => c.trim()).filter((c) => c && /\[\w+\s+"/.test(c));
 }
 
+// Uma linha de cabeçalho por linha; o valor vai até a ÚLTIMA aspa da linha, porque há PGNs
+// com aspas não escapadas no nome do evento, ex.: [Event "1º Aberto do Brasil "Memorial X""]
+const HEADER_LINE = /^\s*\[(\w+)\s+"(.*)"\s*\]\s*$/;
+
 export function parseHeaders(chunk) {
   const h = {};
-  const re = /^\s*\[(\w+)\s+"((?:[^"\\]|\\.)*)"\s*\]/gm;
-  let m;
-  while ((m = re.exec(chunk))) h[m[1]] = m[2].replace(/\\"/g, '"');
+  for (const line of chunk.split(/\r?\n/)) {
+    const m = line.match(HEADER_LINE);
+    if (m) h[m[1]] = m[2].replace(/\\"/g, '"');
+  }
   return h;
 }
 
 export function movetext(chunk) {
-  return chunk.replace(/^\s*\[\w+\s+"(?:[^"\\]|\\.)*"\s*\]\s*$/gm, "").trim();
+  return chunk
+    .split(/\r?\n/)
+    .filter((line) => !HEADER_LINE.test(line))
+    .join("\n")
+    .trim();
 }
+
+// SAN válido (com captura, promoção, roque, xeque); descarta palavras soltas que não são lances
+const SAN_RE = /^([KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=?[QRBN])?|O-O(?:-O)?)[+#]?$/;
 
 export function sanTokens(text) {
   let s = text.replace(/\{[^}]*\}/g, " ").replace(/;[^\n]*/g, " ");
@@ -44,8 +56,8 @@ export function sanTokens(text) {
   return s
     .split(/\s+/)
     .map((x) => x.replace(/[!?]+$/, ""))
-    .filter((x) => x && !/^(1-0|0-1|1\/2-1\/2|½-½|\*)$/.test(x) && /^[a-hKQRBNOo0]/.test(x))
-    .map((x) => x.replace(/0-0-0/g, "O-O-O").replace(/0-0/g, "O-O"));
+    .map((x) => x.replace(/^0-0-0/, "O-O-O").replace(/^0-0/, "O-O"))
+    .filter((x) => x && SAN_RE.test(x));
 }
 
 export function normDate(d) {

@@ -233,9 +233,9 @@ function ingestPgn(text, { tnr = null, source = "chess-results", override = null
       if (t) g.tnr = t.tnr;
     }
     if (!g.date && g.tnr) g.date = S.tournaments.get(g.tnr)?.date || "";
-    // chave entre fontes (chess-results x Lichess): ano + sobrenomes + 30 primeiros lances
-    // (a página de partida do chess-results não traz a data da rodada, só a do torneio)
-    const key = [g.date.slice(0, 4), `${surname(g.white)}~${surname(g.black)}`, moves.slice(0, 30).join("")].join("|");
+    // chave entre fontes (chess-results x Lichess): sobrenomes + 30 primeiros lances. A data só entra
+    // em partidas curtas, porque a página de partida do chess-results não traz a data da rodada.
+    const key = [moves.length >= 16 ? "" : g.date.slice(0, 4), `${surname(g.white)}~${surname(g.black)}`, moves.slice(0, 30).join("")].join("|");
     const dup = S.gameKeys.get(key);
     if (dup) {
       if (tnr && !dup.tnr) dup.tnr = tnr;
@@ -301,6 +301,7 @@ function openingName() {
 
 function update({ rebuild = false } = {}) {
   if (rebuild) applyFilters();
+  schedulePreviews();
   if (S.games.length && S.tab === "user" && !S.userTabPinned) S.tab = "moves";
   updateLoading(null);
   const last = positionAt(S.ply);
@@ -775,6 +776,7 @@ async function saveCache() {
     tournaments: [...S.tournaments.values()].map((t) => ({ ...t, status: t.status === "trying" ? "unknown" : t.status })),
     games: S.games.map((g) => ({ raw: g.raw, tnr: g.tnr, source: g.source, override: g.override, crId: g.crId, corrected: g.corrected })),
   });
+  OTHER.delete(S.fideId); // a prévia deste jogador será refeita a partir do que acabou de ser salvo
   savePlayerIndex();
 }
 
@@ -809,58 +811,161 @@ function fmtAge(ms) {
   return `há ${Math.round(h / 24)} d`;
 }
 
-/** Lista de jogadores salvos (aba Jogador → passo 2). */
+/* ============================================= barra lateral de jogadores */
+// Para cada jogador salvo, montamos (em segundo plano) a árvore a partir das partidas salvas,
+// e a barra lateral mostra o que ele joga na posição atual do tabuleiro, na cor escolhida.
+const OTHER = new Map(); // id -> { games:[{path,color,score,tc}], trees:{w,b}, loading }
+
+function gameColorFor(h, cached, id) {
+  const wid = h.WhiteFideId || h.WhiteFIDEId || "";
+  const bid = h.BlackFideId || h.BlackFIDEId || "";
+  if (id && wid === id) return "w";
+  if (id && bid === id) return "b";
+  const aliases = [...(cached.aliases || []), cached.nameOverride].filter(Boolean);
+  const sw = nameScore(h.White, aliases), sb = nameScore(h.Black, aliases);
+  if (sw === sb || Math.max(sw, sb) < 2) return null;
+  return sw > sb ? "w" : "b";
+}
+
+async function loadOther(id) {
+  let o = OTHER.get(id);
+  if (o) return o;
+  o = { games: [], trees: {}, loading: true };
+  OTHER.set(id, o);
+  const cached = await API.idbGet(`player:${id}`);
+  if (cached && cached.games) {
+    const tmap = new Map((cached.tournaments || []).map((t) => [t.tnr, t]));
+    for (const cg of cached.games) {
+      const h = parseHeaders(cg.raw);
+      if ((h.Variant && !/^(standard|chess)$/i.test(h.Variant)) || h.SetUp === "1" || h.FEN) continue;
+      const moves = sanTokens(movetext(cg.raw));
+      if (!moves.length) continue;
+      const color = cg.override?.color || gameColorFor(h, cached, id);
+      if (!color) continue;
+      const result = cg.override?.result || h.Result;
+      const g = { id: "o" + o.games.length, h, moves, color, score: resultScore(result, color), date: normDate(h.Date), event: h.Event || "" };
+      g.oppElo = parseInt(color === "w" ? h.BlackElo : h.WhiteElo, 10) || null;
+      const t = cg.tnr ? tmap.get(cg.tnr) : null;
+      g.tc = classifyTc(g, t);
+      o.games.push(g);
+    }
+  }
+  o.loading = false;
+  return o;
+}
+
+function otherTree(o, color) {
+  const f = S.filters;
+  const key = color + "|" + Object.entries(f.tc).filter(([, v]) => v).map(([k]) => k).join(",") + "|" + f.maxPly;
+  if (o.trees[key]) return o.trees[key];
+  const games = o.games.filter((g) => g.color === color && f.tc[g.tc]);
+  o.trees = { [key]: buildTree(games, f.maxPly) }; // guarda só a combinação atual
+  return o.trees[key];
+}
+
+function previewHtml(node, total) {
+  if (!total) return `<span class="muted">sem partidas nesta cor</span>`;
+  if (!node || !node.moves.size) return `<span class="muted">não chegou nesta posição</span>`;
+  const n = node.stats.n;
+  const top = [...node.moves.values()].sort((a, b) => b.n - a.n).slice(0, 3);
+  return top
+    .map((m) => {
+      const sc = Math.round((100 * (m.w + m.d / 2)) / m.n);
+      return `<span class="pv-move" data-san="${esc(m.san)}" title="${m.n} de ${n} partidas · seus pontos ${sc}%"><b>${esc(m.san)}</b> ${Math.round((100 * m.n) / n)}%</span>`;
+    })
+    .join("") + `<span class="pv-n muted">${n}</span>`;
+}
+
+let previewTimer = null;
+function schedulePreviews() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(renderPreviews, 60);
+}
+async function renderPreviews() {
+  const key = currentKey();
+  const color = S.filters.color;
+  for (const li of $$("#sb-players li")) {
+    const id = li.dataset.id;
+    const el = li.querySelector(".sp-preview");
+    if (!el) continue;
+    if (id === S.fideId && S.games.length) {
+      const total = S.filtered.length;
+      el.innerHTML = previewHtml(S.tree.get(key), total);
+      continue;
+    }
+    if (id === S.fideId && S.busy) {
+      el.innerHTML = `<span class="muted">baixando…</span>`;
+      continue;
+    }
+    let o = OTHER.get(id);
+    if (!o) {
+      el.innerHTML = `<span class="muted">carregando…</span>`;
+      o = await loadOther(id);
+    }
+    if (o.loading) continue;
+    const tree = otherTree(o, color);
+    const total = o.games.filter((g) => g.color === color).length;
+    el.innerHTML = previewHtml(tree.get(key), total);
+  }
+}
+
+/** Barra lateral fixa com os jogadores salvos. */
 function renderSaved() {
-  const el = $("#saved");
+  const el = $("#sb-players");
   if (!el) return;
   const list = Object.values(API.getSavedPlayers()).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  const totalKb = list.reduce((n, p) => n + (p.kb || 0), 0);
+  $("#sb-meta").textContent = list.length ? `${list.length} · ${totalKb >= 1024 ? (totalKb / 1024).toFixed(1) + " MB" : totalKb + " KB"}` : "";
+  $("#sb-clear").hidden = list.length < 2;
   if (!list.length) {
-    el.innerHTML = `<p class="muted small">Os jogadores que você buscar ficam salvos aqui, cada um com as partidas de brancas e de pretas. Dá para trocar entre eles sem buscar de novo.</p>`;
+    el.innerHTML = `<li class="sb-empty muted">Os jogadores que você buscar aparecem aqui. Clique num deles para trocar; a posição do tabuleiro é mantida, então dá para comparar o que cada um joga.</li>`;
     return;
   }
-  const totalKb = list.reduce((n, p) => n + (p.kb || 0), 0);
-  el.innerHTML = `
-    <div class="saved-head"><span>Jogadores salvos <small class="muted">· ${list.length} · ${totalKb >= 1024 ? (totalKb / 1024).toFixed(1) + " MB" : totalKb + " KB"}</small></span>
-      ${list.length > 1 ? `<button class="link small" id="saved-clear">apagar todos</button>` : ""}</div>
-    <ul class="saved">${list
-      .map(
-        (p) => `<li class="${p.id === S.fideId ? "cur" : ""}" data-id="${esc(p.id)}">
-        <div class="sp-main" title="Abrir ${esc(p.name)}">
-          <div class="sp-name">${p.title ? `<span class="title">${esc(p.title)}</span>` : ""}${esc(p.name)} ${p.fed ? `<span class="fed">${esc(p.fed)}</span>` : ""}</div>
-          <div class="sp-meta muted">${p.id === "import" ? "" : `FIDE ${esc(p.id)} · `}${p.games} partida(s) · ${p.tournaments || 0} torneio(s) · ${p.kb || 0} KB · ${fmtAge(p.updated)}${p.pending ? ` · <span class="st unk">${p.pending} a conferir</span>` : ""}</div>
+  el.innerHTML = list
+    .map(
+      (p) => `<li class="${p.id === S.fideId ? "cur" : ""}" data-id="${esc(p.id)}">
+      <div class="sp-top">
+        <div class="sp-main" title="Abrir ${esc(p.name)} (mantém a posição e a cor)">
+          <div class="sp-name">${p.title ? `<span class="title">${esc(p.title)}</span>` : ""}<span class="nm">${esc(p.name)}</span></div>
+          <div class="sp-meta muted">${p.id === "import" ? "importado" : esc(p.id)} · ${p.games} part. · ${p.kb || 0} KB${p.pending ? ` · <span class="st unk">${p.pending} a conferir</span>` : ""}</div>
         </div>
-        <div class="sp-actions">
-          <button class="sp-color w ${p.id === S.fideId && S.filters.color === "w" ? "on" : ""}" data-color="w" title="Abrir de brancas"><span class="dot-color w"></span>${p.white ?? 0}</button>
-          <button class="sp-color b ${p.id === S.fideId && S.filters.color === "b" ? "on" : ""}" data-color="b" title="Abrir de pretas"><span class="dot-color b"></span>${p.black ?? 0}</button>
-          <button class="sp-del" title="Excluir este jogador e as partidas salvas">🗑</button>
-        </div>
-      </li>`
-      )
-      .join("")}</ul>`;
-  $$(".saved li", el).forEach((li) => {
+        <button class="sp-del" title="Excluir este jogador e as partidas salvas">🗑</button>
+      </div>
+      <div class="sp-colors">
+        <button class="sp-color ${p.id === S.fideId && S.filters.color === "w" ? "on" : ""}" data-color="w" title="Abrir de brancas"><span class="dot-color w"></span>${p.white ?? 0}</button>
+        <button class="sp-color ${p.id === S.fideId && S.filters.color === "b" ? "on" : ""}" data-color="b" title="Abrir de pretas"><span class="dot-color b"></span>${p.black ?? 0}</button>
+      </div>
+      <div class="sp-preview"></div>
+    </li>`
+    )
+    .join("");
+  $$("#sb-players li[data-id]").forEach((li) => {
     const id = li.dataset.id;
     li.querySelector(".sp-main").onclick = () => openSaved(id);
     li.querySelectorAll(".sp-color").forEach((b) => (b.onclick = () => openSaved(id, b.dataset.color)));
     li.querySelector(".sp-del").onclick = () => deleteSaved(id);
+    li.querySelector(".sp-preview").onclick = (e) => {
+      const m = e.target.closest(".pv-move");
+      if (m) openSaved(id, null, m.dataset.san);
+    };
   });
-  const clr = $("#saved-clear");
-  if (clr) clr.onclick = () => deleteAllSaved();
+  schedulePreviews();
 }
 
 /** Troca de jogador sem perder nada: interrompe a busca em andamento (o que já foi conferido fica salvo). */
-async function openSaved(id, color) {
+async function openSaved(id, color, playMove) {
   if (S.busy) {
     S.abort && S.abort.abort();
     for (let i = 0; i < 40 && S.busy; i++) await sleep(100);
     S.busy = false;
   }
-  if (id === S.fideId && S.games.length) {
-    if (color) setColor(color);
-    return;
-  }
   if (id === "import") return status("O jogador “PGN importado” não tem FIDE ID; importe de novo na aba Dados.", "warn");
-  $("#fide-input").value = id;
-  await loadPlayer(id, { color });
+  if (id !== S.fideId || !S.games.length) {
+    $("#fide-input").value = id;
+    // mantém a posição do tabuleiro, a cor e a aba para comparar jogadores
+    await loadPlayer(id, { color: color || S.filters.color, keepView: true });
+  } else if (color && color !== S.filters.color) setColor(color, true);
+  if (playMove) playSan(playMove);
 }
 
 async function deleteSaved(id) {
@@ -901,10 +1006,12 @@ async function deleteAllSaved() {
   status("Todos os jogadores salvos foram excluídos.");
 }
 
-function setColor(c) {
+function setColor(c, keepLine = false) {
   S.filters.color = c;
-  S.line = [];
-  S.ply = 0;
+  if (!keepLine) {
+    S.line = [];
+    S.ply = 0;
+  }
   S.gameMode = null;
   syncFilterUi();
   update({ rebuild: true });
@@ -943,7 +1050,7 @@ function renderPlayer() {
     </div>`;
 }
 
-async function loadPlayer(fideId, { fresh = false, color = null } = {}) {
+async function loadPlayer(fideId, { fresh = false, color = null, keepView = false } = {}) {
   if (S.busy) {
     // trocar de jogador no meio de uma busca: interrompe a atual (o que já foi conferido fica salvo)
     S.abort && S.abort.abort();
@@ -953,7 +1060,12 @@ async function loadPlayer(fideId, { fresh = false, color = null } = {}) {
   fideId = String(fideId).replace(/\D/g, "");
   if (!fideId) return status("Digite um FIDE ID numérico.", "err");
   history.replaceState(null, "", `#${fideId}`);
+  const view = keepView ? { line: S.line.slice(), ply: S.ply, tab: S.tab } : null;
   resetPlayer(fideId);
+  if (view) {
+    S.line = view.line;
+    S.ply = view.ply;
+  }
   S.busy = true;
   S.userTabPinned = false;
   updateLoading("Carregando jogador…");
@@ -973,11 +1085,12 @@ async function loadPlayer(fideId, { fresh = false, color = null } = {}) {
     }
     refreshDerived();
     $("#name-override").value = S.nameOverride;
-    S.filters.color = color || API.getSavedPlayers()[fideId]?.color || guessBestColor();
+    S.filters.color = keepView && color ? color : color || API.getSavedPlayers()[fideId]?.color || guessBestColor();
     syncFilterUi();
     S.busy = false;
     updateLoading(null);
-    if (S.games.length) S.tab = "moves";
+    if (view && view.tab !== "user") S.tab = view.tab;
+    else if (S.games.length && !view) S.tab = "moves";
     renderPlayer();
     update({ rebuild: true });
     const age = Math.round((Date.now() - cached.t) / 36e5);
@@ -1435,6 +1548,16 @@ function wire() {
   };
   $("#opt-arrows").onchange = () => update();
 
+  $("#sb-new").onclick = () => {
+    S.tab = "user";
+    S.userTabPinned = true;
+    renderTab();
+    const d = $("#fide-input").closest("details");
+    if (d) d.open = true;
+    $("#fide-input").value = "";
+    $("#fide-input").focus();
+  };
+  $("#sb-clear").onclick = () => deleteAllSaved();
   $("#nav-help").onclick = (e) => {
     e.preventDefault();
     $("#help-dlg").showModal();
