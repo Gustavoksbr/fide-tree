@@ -253,3 +253,5 @@ dialog.help h2 { margin-top: 0; font-size: 18px; }
   .tab { padding: 9px 10px; }
   td.ev { max-width: 120px; }
 }
+.glink { font-size: 12px; padding: 2px 7px; border-radius: 3px; border: 1px solid #5f7f9f; color: #b9d8f5; white-space: nowrap; }
+.glink:hover { background: #2f4256; text-decoration: none; }

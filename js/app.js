@@ -36,7 +36,7 @@ const S = {
   sort: { key: "n", dir: -1 },
 };
 let nextId = 1;
-const CACHE_VERSION = 4; // aumente quando a forma de buscar/interpretar mudar
+const CACHE_VERSION = 5; // aumente quando a forma de buscar/interpretar mudar
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -343,7 +343,10 @@ function renderHistory() {
   $("#game-banner").hidden = !g;
   if (g) {
     $("#game-banner").innerHTML = `<span>📄 ${esc(g.white)} – ${esc(g.black)} <b>${esc(g.result)}</b>${g.corrected ? ` <small class="fixnote">(corrigido pela ficha; PGN dizia ${esc(g.override.pgnResult)})</small>` : ""} · ${esc(g.event)} ${g.round ? "R" + esc(g.round) : ""}</span>
-      <span><a href="${lichessUrl(g)}" target="_blank" rel="noopener">Analisar no Lichess ↗</a> <button class="link" id="close-game">fechar</button></span>`;
+      <span>${(() => {
+        const l = gameLink(g);
+        return l ? `<a href="${esc(l.href)}" target="_blank" rel="noopener" title="${esc(l.title)}">Ver no ${esc(l.label)} ↗</a> · ` : "";
+      })()}<a href="${lichessUrl(g)}" target="_blank" rel="noopener">Analisar no Lichess ↗</a> · <button class="link" id="close-game">fechar</button></span>`;
     $("#close-game").onclick = () => {
       S.gameMode = null;
       S.line = S.line.slice(0, S.ply);
@@ -463,7 +466,24 @@ function gameRow(g, nextSan) {
     <td class="ev">${esc(t ? t.name : g.event)} ${g.round ? `<small class="muted">R${esc(g.round)}</small>` : ""}</td>
     <td><span class="tc-badge ${g.tc}">${tcLabel(g.tc)}</span></td>
     <td class="san">${nextSan ? esc(nextSan) : ""}</td>
+    <td class="nowrap">${(() => {
+      const l = gameLink(g);
+      return l ? `<a class="glink" href="${esc(l.href)}" target="_blank" rel="noopener" title="${esc(l.title)}">${esc(l.label)} ↗</a>` : "";
+    })()}</td>
   </tr>`;
+}
+
+/** Link para a partida na fonte: chess-results (página da partida ou da rodada) ou Lichess. */
+function gameLink(g) {
+  if (g.h.GameURL && /^https:\/\/lichess\.org\//.test(g.h.GameURL)) return { href: g.h.GameURL, label: "Lichess", title: "Abrir a partida na transmissão do Lichess" };
+  if (g.crId) return { href: `https://chess-results.com/PartieSuche.aspx?lan=1&art=36&id=${encodeURIComponent(g.crId)}`, label: "chess-results", title: "Abrir a partida no chess-results" };
+  const t = g.tnr ? S.tournaments.get(g.tnr) : null;
+  const rd = parseInt(g.round, 10);
+  if (t && t.src !== "lichess" && /^\d+$/.test(String(t.tnr))) {
+    if (rd) return { href: `https://chess-results.com/tnr${t.tnr}.aspx?lan=1&art=2&rd=${rd}`, label: "chess-results", title: `Emparceiramentos da rodada ${rd} no chess-results` };
+    return { href: `https://chess-results.com/tnr${t.tnr}.aspx?lan=1`, label: "chess-results", title: "Página do torneio no chess-results" };
+  }
+  return null;
 }
 
 function tcLabel(tc) {
@@ -483,10 +503,13 @@ function renderGames() {
   el.innerHTML = `
     <div class="pane-head"><span>${list.length} partida(s) passam por esta posição</span>
       <button class="btn small" id="dl-pos">Baixar PGN destas</button></div>
-    <table class="games"><thead><tr><th></th><th>Data</th><th>Adversário</th><th>Torneio</th><th>Ritmo</th><th>Lance</th></tr></thead>
+    <table class="games"><thead><tr><th></th><th>Data</th><th>Adversário</th><th>Torneio</th><th>Ritmo</th><th>Lance</th><th>Link</th></tr></thead>
     <tbody>${list.slice(0, 400).map((g) => gameRow(g, g.path[ply]?.san)).join("")}</tbody></table>
     ${list.length > 400 ? `<div class="muted pad">Mostrando 400 de ${list.length}.</div>` : ""}`;
-  $$("tbody tr", el).forEach((tr) => (tr.onclick = () => loadGame(+tr.dataset.id)));
+  $$("tbody tr", el).forEach((tr) => (tr.onclick = (e) => {
+    if (e.target.closest("a")) return; // o link abre em outra aba, sem carregar a partida
+    loadGame(+tr.dataset.id);
+  }));
   $("#dl-pos").onclick = () => downloadPgn(list, `fide-${S.fideId || "jogos"}-posicao.pgn`);
 }
 
@@ -976,6 +999,7 @@ function reconcile(t) {
     if (perRound.get(parseInt(g.round, 10)) > 1) continue; // ambíguo (equipes/match)
     const r = roundFor(t, g);
     if (!r) continue;
+    if (r.pgnId && !g.crId) g.crId = r.pgnId; // link direto para a partida no chess-results
     // a cor tem de sair dos próprios nomes do PGN: adversário de um lado, jogador do outro
     const ow = personSim(r.opp, g.white), ob = personSim(r.opp, g.black);
     const mw = nameScore(g.white, aliases), mb = nameScore(g.black, aliases);
